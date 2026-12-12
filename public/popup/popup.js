@@ -1414,11 +1414,26 @@ function createTags(entry) {
 }
 
 async function fetchAudioSources(template, expression, reading) {
-    const url = template
-    .replace('{term}', encodeURIComponent(expression))
-    .replace('{reading}', encodeURIComponent(reading));
     try {
-        const response = await fetch(hoshiSchemeUrl('audio', `?url=${encodeURIComponent(url)}`));
+        const url = new URL(template
+            .replaceAll('{term}', encodeURIComponent(expression))
+            .replaceAll('{reading}', encodeURIComponent(reading)));
+        const isJisho = url.origin === 'https://jisho.org' && url.pathname.startsWith('/search/');
+        if (url.origin === 'https://assets.languagepod101.com'
+            && url.pathname === '/dictionary/japanese/audiomp3.php'
+            && expression === reading && /^[\p{Script=Hiragana}\p{Script=Katakana}ー]+$/u.test(expression)) {
+            url.searchParams.delete('kanji');
+        }
+        const response = await fetch(hoshiSchemeUrl('audio', `?url=${encodeURIComponent(url.href)}`));
+        if (!response.ok) return [];
+        if (isJisho) {
+            const page = new DOMParser().parseFromString(await response.text(), 'text/html');
+            const audio = page.getElementById(`audio_${expression}:${reading}`);
+            const src = audio?.querySelector('source[src]')?.getAttribute('src');
+            if (!src) return [];
+            const audioUrl = new URL(src, url);
+            return audioUrl.protocol === 'https:' ? [{ url: audioUrl.href }] : [];
+        }
         const data = await response.json();
         if (data.type !== 'audioSourceList') {
             return [];

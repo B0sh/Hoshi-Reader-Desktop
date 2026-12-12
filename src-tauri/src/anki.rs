@@ -573,13 +573,41 @@ pub async fn fetch_audio_source_list(app: &AppHandle, uri: &str) -> Result<Vec<u
     if target.starts_with("local-audio://") {
         return Ok(local_audio::source_list(app, &target));
     }
+    let url = reqwest::Url::parse(&target).map_err(|e| e.to_string())?;
+    let is_jpod101 = url.scheme() == "https"
+        && url.host_str() == Some("assets.languagepod101.com")
+        && url.port().is_none()
+        && url.path() == "/dictionary/japanese/audiomp3.php";
     let client = reqwest::Client::new();
     let resp = client
-        .get(&target)
+        .get(url)
         .timeout(std::time::Duration::from_secs(4))
         .send()
         .await
+        .and_then(reqwest::Response::error_for_status)
         .map_err(|e| e.to_string())?;
+    if is_jpod101 {
+        let is_audio = resp
+            .headers()
+            .get(reqwest::header::CONTENT_TYPE)
+            .and_then(|value| value.to_str().ok())
+            .is_some_and(|value| value.starts_with("audio/"));
+        let bytes = resp.bytes().await.map_err(|e| e.to_string())?;
+        use sha2::{Digest, Sha256};
+        // JPod101 returns a placeholder MP3 when a pronunciation is missing.
+        let missing_audio = format!("{:x}", Sha256::digest(&bytes))
+            == "ae6398b5a27bc8c0a771df6c907ade794be15518174773c58c7c7ddd17098906";
+        let sources = if is_audio && !bytes.is_empty() && !missing_audio {
+            vec![serde_json::json!({ "url": target })]
+        } else {
+            Vec::new()
+        };
+        return serde_json::to_vec(&serde_json::json!({
+            "type": "audioSourceList",
+            "audioSources": sources
+        }))
+        .map_err(|e| e.to_string());
+    }
     let bytes = resp.bytes().await.map_err(|e| e.to_string())?;
     Ok(bytes.to_vec())
 }
