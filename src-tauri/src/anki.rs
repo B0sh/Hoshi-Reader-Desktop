@@ -595,8 +595,12 @@ pub async fn fetch_audio_source_list(app: &AppHandle, uri: &str) -> Result<Vec<u
         let bytes = resp.bytes().await.map_err(|e| e.to_string())?;
         use sha2::{Digest, Sha256};
         // JPod101 returns a placeholder MP3 when a pronunciation is missing.
-        let missing_audio = format!("{:x}", Sha256::digest(&bytes))
-            == "ae6398b5a27bc8c0a771df6c907ade794be15518174773c58c7c7ddd17098906";
+        let digest: [u8; 32] = Sha256::digest(&bytes).into();
+        let missing_audio = digest == [
+            0xae, 0x63, 0x98, 0xb5, 0xa2, 0x7b, 0xc8, 0xc0, 0xa7, 0x71, 0xdf, 0x6c, 0x90, 0x7a,
+            0xde, 0x79, 0x4b, 0xe1, 0x55, 0x18, 0x17, 0x47, 0x73, 0xc5, 0x8c, 0x7c, 0x7d, 0xdd,
+            0x17, 0x09, 0x89, 0x06,
+        ];
         let sources = if is_audio && !bytes.is_empty() && !missing_audio {
             vec![serde_json::json!({ "url": target })]
         } else {
